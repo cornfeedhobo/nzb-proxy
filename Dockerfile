@@ -1,4 +1,4 @@
-FROM golang:1.26.11-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 RUN mkdir -m 0700 /data
 COPY go.mod ./
