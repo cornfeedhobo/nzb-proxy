@@ -18,7 +18,6 @@ This is useful if you are running multiple instances of Radarr and Sonarr.
 export NZB_PROXY_UPSTREAM_URL=http://prowlarr:9696
 export NZB_PROXY_PUBLIC_URL=http://nzb-proxy:8080
 export NZB_PROXY_API_KEY='your-prowlarr-api-key'
-export NZB_PROXY_ALLOWED_HOSTS=indexer.example
 go run ./cmd/nzb-proxy
 ```
 
@@ -26,7 +25,7 @@ Replace the example values with your own. See [Configuration](#configuration) fo
 
 ## Run in Docker
 
-For an existing deployment, move your root `.env` to `deploy/compose/.env`. For a new deployment, copy [the example](deploy/compose/.env.example) to `deploy/compose/.env`. Set the Prowlarr API key, URLs, and allowed hosts there. The [Compose file](deploy/compose/compose.yaml) passes those values to the container. To pass another variable from `.env`, add it under `environment` for the service, for example `NZB_PROXY_FETCH_TIMEOUT: ${NZB_PROXY_FETCH_TIMEOUT:-60s}`.
+For an existing deployment, move your root `.env` to `deploy/compose/.env`. For a new deployment, copy [the example](deploy/compose/.env.example) to `deploy/compose/.env`. Set the Prowlarr API key and URLs there. The [Compose file](deploy/compose/compose.yaml) passes those values to the container. To pass another variable from `.env`, add it under `environment` for the service, for example `NZB_PROXY_FETCH_TIMEOUT: ${NZB_PROXY_FETCH_TIMEOUT:-60s}`.
 
 Attach the service in `compose.yaml` to the network shared by Prowlarr, Radarr, and Sonarr. The example builds the image from source. To run the published Linux AMD64 image, replace `build: ../..` with `image: ghcr.io/cornfeedhobo/nzb-proxy:latest`. See [Publishing images and Helm charts](CONTRIBUTING.md#publishing-images-and-helm-charts) for available tag formats.
 
@@ -47,7 +46,7 @@ For Helm, follow the [chart installation guide](deploy/helm/README.md).
 
 The [Kubernetes manifest](deploy/kustomize/proxy.yaml) runs one replica with a persistent cache. Its `Recreate` strategy stops the old pod before the replacement opens the cache. Expect a brief interruption during rollouts.
 
-Create a Secret named `nzb-proxy` with an `api-key` entry for the Prowlarr API key and a `signing-key` entry containing 32 raw random bytes. Keep the same signing key across deployments. Set the upstream URL, client-facing URL, and allowed download hosts for your environment. The PVC uses the default StorageClass. From the repository root, run `kubectl apply -k deploy/kustomize -n <namespace>` in the namespace that contains the Secret.
+Create a Secret named `nzb-proxy` with an `api-key` entry for the Prowlarr API key and a `signing-key` entry containing 32 raw random bytes. Keep the same signing key across deployments. Set the upstream and client-facing URLs for your environment. The PVC uses the default StorageClass. From the repository root, run `kubectl apply -k deploy/kustomize -n <namespace>` in the namespace that contains the Secret.
 
 ## Connect Prowlarr and the applications
 
@@ -66,7 +65,7 @@ Before you use live downloads, make sure that search-result links point to the p
 | `NZB_PROXY_UPSTREAM_URL` | Required | Prowlarr HTTP(S) URL, including any base path |
 | `NZB_PROXY_PUBLIC_URL` | Required | Proxy URL for clients, including any base path |
 | `NZB_PROXY_API_KEY` | Required | Prowlarr API key, required for all gateway requests |
-| `NZB_PROXY_ALLOWED_HOSTS` | Empty | Comma-separated hostnames allowed for HTTPS downloads and redirects |
+| `NZB_PROXY_ALLOWED_HOSTS` | Empty | Optional list of download hosts, separated by commas |
 | `NZB_PROXY_LISTEN` | `:8080` | HTTP listen address |
 | `NZB_PROXY_SIGNING_KEY_FILE` | Unset | Path to a mounted file containing 32 raw key bytes. The proxy reads it at startup. |
 | `NZB_PROXY_CACHE_DIR` | `./data` | Persistent cache directory |
@@ -74,9 +73,17 @@ Before you use live downloads, make sure that search-result links point to the p
 | `NZB_PROXY_FETCH_TIMEOUT` | `60s` | Timeout for an upstream fetch |
 | `NZB_PROXY_MAX_NZB_BYTES` | `33554432` | Maximum decompressed NZB size, in bytes |
 
-These are the binary defaults. The Docker example sets its own cache directory and example hosts.
+These are the binary defaults. The Docker example sets its own cache directory.
 
-List every indexer and CDN download host in `NZB_PROXY_ALLOWED_HOSTS`. Use exact hostnames without a scheme, path, port, or wildcard. External downloads require HTTPS. The configured Prowlarr origin can use HTTP. Configuration and request errors do not intentionally expose download URLs or API keys.
+With an empty host list, the proxy follows download redirects to public HTTPS hosts on port 443. To use this default in an existing deployment, clear `NZB_PROXY_ALLOWED_HOSTS`. The configured Prowlarr URL can still use HTTP or a private address.
+
+A list of exact hostnames restricts external downloads to those names, including private indexers. To allow both public hosts and a private indexer, set `NZB_PROXY_ALLOWED_HOSTS='*,indexer.example'`. Each redirect must meet the same rules. Searches follow redirects only to Prowlarr or an explicitly named host.
+
+### Outbound proxy
+
+Prowlarr, Radarr, and Sonarr each apply their proxy configuration to their own requests. After Prowlarr redirects a download, nzb-proxy fetches the NZB. To route that fetch through a forward proxy, set `HTTPS_PROXY` in the nzb-proxy process. Use `HTTP_PROXY` for HTTP requests and `NO_PROXY` for hosts that need a direct connection, such as Prowlarr. In Compose, pass these variables under the service's `environment`. In Helm, use `extraEnv`.
+
+For direct downloads to unlisted hosts, nzb-proxy checks the resolved IP address before it connects. A forward proxy can have a private address. It resolves download hostnames itself and must enforce the public-address rule for unlisted hosts. This keeps DNS lookups on the forward proxy. Transparent routing needs no proxy configuration in nzb-proxy.
 
 Failed downloads log the indexer ID and the failure. The log includes the status for an upstream HTTP error. A blocked redirect includes its hostname and scheme. Download URLs and response bodies are not logged.
 

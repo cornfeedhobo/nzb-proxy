@@ -12,10 +12,13 @@ config:
   upstreamURL: http://prowlarr:9696
   # Defaults to the in-cluster Service URL. Set this to the address clients use.
   publicURL: ""
+  # Empty allows public HTTPS downloads. Exact names restrict downloads to those hosts.
   allowedHosts: []
   cacheTTL: 168h
   fetchTimeout: 60s
   maxNZBBytes: 33554432
+
+extraEnv: []
 
 service:
   type: ClusterIP

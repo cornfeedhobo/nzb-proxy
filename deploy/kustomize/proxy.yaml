@@ -43,7 +43,7 @@ spec:
             - name: NZB_PROXY_PUBLIC_URL
               value: http://nzb-proxy:8080
             - name: NZB_PROXY_ALLOWED_HOSTS
-              value: indexer.example
+              value: ""
             - name: NZB_PROXY_API_KEY
               valueFrom:
                 secretKeyRef:

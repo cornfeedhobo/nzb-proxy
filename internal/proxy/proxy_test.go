@@ -293,6 +293,7 @@ func TestDownloadFailureLogsSafeDetails(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 			t.Cleanup(func() { slog.SetDefault(previous) })
 			g, _ := setup(t, tc.upstream)
+			g.cfg.AllowedHosts = []string{"indexer.example"}
 			w := serve(g, "http://proxy.test/base/1/download?apikey=secret&link=private&file=x")
 			if w.Code != http.StatusBadGateway || !strings.Contains(logs.String(), tc.want) {
 				t.Fatalf("status %d, log %q", w.Code, logs.String())

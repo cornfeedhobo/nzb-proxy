@@ -2,15 +2,25 @@
 
 Create a Secret named `nzb-proxy` in the release namespace. Store the Prowlarr API key under `api-key` and 32 raw random bytes under `signing-key`. Keep the signing key across upgrades so existing download links stay valid. If the Secret has another name, set `existingSecret` to that name.
 
-Save your overrides in a values file outside the repository. Set `config.publicURL` to an address that Prowlarr, Radarr, and Sonarr can reach. By default, the chart uses the short Service name in the release namespace. List each external download or redirect host in `config.allowedHosts`.
+Save your overrides in a values file outside the repository. Set `config.publicURL` to an address that Prowlarr, Radarr, and Sonarr can reach. By default, the chart uses the short Service name in the release namespace. Leave `config.allowedHosts` empty for public HTTPS downloads.
 
 ```yaml
 config:
   upstreamURL: http://prowlarr:9696
   publicURL: http://nzb-proxy:8080
-  allowedHosts:
-    - indexer.example
 ```
+
+If downloads use a forward proxy, set its address in the nzb-proxy container. Add these entries to your values file. If the proxy URL contains credentials, use `valueFrom.secretKeyRef` for its value.
+
+```yaml
+extraEnv:
+  - name: HTTPS_PROXY
+    value: http://proxy.example:3128
+  - name: NO_PROXY
+    value: prowlarr
+```
+
+The forward proxy resolves download hostnames and must enforce the destination rules. See the [outbound proxy configuration](../../README.md#outbound-proxy).
 
 To install a published release, select its chart version and the namespace that contains the Secret. For example, after the `v1.0.0` release:
 

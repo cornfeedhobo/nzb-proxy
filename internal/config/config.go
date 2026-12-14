@@ -48,8 +48,8 @@ func Load(getenv func(string) string) (Config, error) {
 		if host == "" {
 			continue
 		}
-		if strings.ContainsAny(host, "/:@?#* ") {
-			return c, fmt.Errorf("NZB_PROXY_ALLOWED_HOSTS must contain exact hostnames without ports or schemes")
+		if host != "*" && strings.ContainsAny(host, "/:@?#* ") {
+			return c, fmt.Errorf("NZB_PROXY_ALLOWED_HOSTS accepts exact hostnames or * for public hosts")
 		}
 		c.AllowedHosts = append(c.AllowedHosts, host)
 	}

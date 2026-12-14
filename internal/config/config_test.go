@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,11 +39,18 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestPublicHostsWithPrivateException(t *testing.T) {
+	env := map[string]string{"NZB_PROXY_UPSTREAM_URL": "http://prowlarr", "NZB_PROXY_PUBLIC_URL": "http://proxy.example", "NZB_PROXY_API_KEY": "secret", "NZB_PROXY_ALLOWED_HOSTS": " *, Indexer.Example "}
+	cfg, err := Load(func(k string) string { return env[k] })
+	if err != nil || !slices.Equal(cfg.AllowedHosts, []string{"*", "indexer.example"}) {
+		t.Fatalf("allowed hosts %v, error %v", cfg.AllowedHosts, err)
+	}
+}
+
 func TestExampleAllowlistsUseReservedHosts(t *testing.T) {
 	for name, prefix := range map[string]string{
 		"deploy/compose/.env.example": "NZB_PROXY_ALLOWED_HOSTS=",
 		"deploy/compose/compose.yaml": "NZB_PROXY_ALLOWED_HOSTS: ${NZB_PROXY_ALLOWED_HOSTS:-",
-		"README.md":                   "export NZB_PROXY_ALLOWED_HOSTS=",
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", name))
 		if err != nil {
@@ -53,7 +61,7 @@ func TestExampleAllowlistsUseReservedHosts(t *testing.T) {
 			if value, ok := strings.CutPrefix(strings.TrimSpace(line), prefix); ok {
 				found = true
 				for _, host := range strings.Split(strings.TrimSuffix(value, "}"), ",") {
-					if !strings.HasSuffix(host, ".example") {
+					if host != "" && !strings.HasSuffix(host, ".example") {
 						t.Errorf("%s contains a non-example download host", name)
 					}
 				}

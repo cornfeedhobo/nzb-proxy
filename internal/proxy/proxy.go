@@ -77,42 +77,8 @@ func New(cfg Config, store *cache.Store) (http.Handler, error) {
 		return nil, errors.New("signing key must contain at least 32 bytes")
 	}
 	g := &gateway{cfg: cfg, store: store, flights: make(map[string]*flight)}
-	g.client = &http.Client{Timeout: cfg.FetchTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		req.Header.Del("Referer")
-		if len(via) >= 10 || !g.allowed(req.URL) {
-			return fmt.Errorf("%w: host=%q scheme=%q", errDisallowedRedirect, req.URL.Hostname(), req.URL.Scheme)
-		}
-		if req.URL.Host != cfg.UpstreamURL.Host {
-			req.Header.Del("X-Api-Key")
-			req.Header.Del("Authorization")
-			req.Header.Del("Cookie")
-			if req.URL.Query().Get("apikey") == cfg.APIKey {
-				q := req.URL.Query()
-				q.Del("apikey")
-				req.URL.RawQuery = q.Encode()
-			}
-		}
-		return nil
-	}}
+	g.client = &http.Client{Timeout: cfg.FetchTimeout, CheckRedirect: g.checkRedirect, Transport: newDownloadTransport(g)}
 	return g, nil
-}
-
-func (g *gateway) allowed(u *url.URL) bool {
-	if u.User != nil {
-		return false
-	}
-	if u.Scheme == g.cfg.UpstreamURL.Scheme && u.Host == g.cfg.UpstreamURL.Host {
-		return true
-	}
-	if u.Scheme != "https" || (u.Port() != "" && u.Port() != "443") {
-		return false
-	}
-	for _, host := range g.cfg.AllowedHosts {
-		if strings.EqualFold(host, u.Hostname()) {
-			return true
-		}
-	}
-	return false
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -257,13 +223,13 @@ func (g *gateway) shared(ctx context.Context, key string, fetch func(context.Con
 	}
 }
 
-func (g *gateway) request(ctx context.Context, u *url.URL) (*http.Response, error) {
+func (g *gateway) request(ctx context.Context, client *http.Client, u *url.URL) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "nzb-proxy")
-	return g.client.Do(req)
+	return client.Do(req)
 }
 func (g *gateway) fetch(ctx context.Context, u *url.URL) (cache.Entry, error) {
 	client := *g.client
@@ -302,7 +268,7 @@ func (g *gateway) fetch(ctx context.Context, u *url.URL) (cache.Entry, error) {
 	return entry, nil
 }
 func (g *gateway) fetchDirect(ctx context.Context, u *url.URL) (cache.Entry, error) {
-	resp, err := g.request(ctx, u)
+	resp, err := g.request(ctx, g.client, u)
 	if err != nil {
 		if errors.Is(err, errDisallowedRedirect) {
 			return cache.Entry{}, errors.Unwrap(err)
@@ -521,7 +487,14 @@ func validNZB(data []byte) bool {
 }
 
 func (g *gateway) search(w http.ResponseWriter, r *http.Request, u *url.URL) {
-	resp, err := g.request(r.Context(), u)
+	client := *g.client
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !g.trustedDestination(req.URL) {
+			return errDisallowedRedirect
+		}
+		return g.checkRedirect(req, via)
+	}
+	resp, err := g.request(r.Context(), &client, u)
 	if err != nil {
 		http.Error(w, "upstream request failed", 502)
 		return
